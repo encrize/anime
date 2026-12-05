@@ -496,13 +496,15 @@ async function upsertProgress(env, userId, item) {
     .run();
 }
 
-const KODIK_API_HOSTS_DEFAULT = ['kodik-api.com', 'kodikapi.com'];
+const KODIK_API_HOSTS_DEFAULT = ['kodik-api.com'];
+const KODIK_PLAYER_HOSTS_DEFAULT = ['v1.kod-api.com'];
 const KODIK_ADD_SCRIPT = 'https://kodik-add.com/add-players.min.js?v=2';
+const KODIK_SITE_ORIGIN = 'https://anime.encrize.vip/';
 const KODIK_TOKEN_TTL_MS = 6 * 60 * 60 * 1000;
 const KODIK_UA =
   'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
-let kodikLoaderCache = { at: 0, tokens: [], hosts: [] };
-let kodikWorking = { host: '', token: '', at: 0 };
+let kodikLoaderCache = { at: 0, tokens: [], hosts: [], playerHosts: [] };
+let kodikWorking = { host: '', token: '', mode: '', at: 0 };
 
 function extractKodikTokens(txt) {
   const out = [];
@@ -524,21 +526,28 @@ async function kodikLoader() {
   if (kodikLoaderCache.at && now - kodikLoaderCache.at < KODIK_TOKEN_TTL_MS) {
     return kodikLoaderCache;
   }
-  const out = { at: now, tokens: [], hosts: [] };
+  const out = { at: now, tokens: [], hosts: [], playerHosts: [] };
   try {
     const r = await fetch(KODIK_ADD_SCRIPT, { headers: { 'User-Agent': KODIK_UA } });
     if (r.ok) {
       const txt = await r.text();
       out.tokens = extractKodikTokens(txt);
 
-      const found = new Set();
-      const re = /https?:\/\/([a-z0-9.-]*kodik[a-z0-9.-]*\.[a-z]{2,})/gi;
+      const searchHosts = new Set();
+      const playerHosts = new Set();
+      const re = /https?:\/\/([a-z0-9.-]*(?:kodik|kod-api)[a-z0-9.-]*\.[a-z]{2,})(\/[a-z0-9/_-]*)?/gi;
       let hit;
       while ((hit = re.exec(txt)) !== null) {
         const host = hit[1].toLowerCase();
-        if (host.includes('api')) found.add(host);
+        const reqPath = (hit[2] || '').toLowerCase();
+        if (reqPath.includes('get-player') || host.includes('kod-api')) {
+          playerHosts.add(host);
+        } else if (host.includes('api')) {
+          searchHosts.add(host);
+        }
       }
-      out.hosts = Array.from(found);
+      out.hosts = Array.from(searchHosts);
+      out.playerHosts = Array.from(playerHosts);
     }
   } catch (_) { /* fall through to defaults */ }
   kodikLoaderCache = out;
@@ -565,9 +574,15 @@ async function kodikApiHosts(env) {
   return Array.from(new Set(hosts));
 }
 
-async function kodikSearch(params, hosts, tokens) {
-  const tried = [];
+async function kodikPlayerHosts(env) {
+  const hosts = [];
+  if (env.KODIK_API_HOST) hosts.push(String(env.KODIK_API_HOST).replace(/^https?:\/\//, '').replace(/\/+$/, ''));
+  for (const h of (await kodikLoader()).playerHosts) hosts.push(h);
+  for (const h of KODIK_PLAYER_HOSTS_DEFAULT) hosts.push(h);
+  return Array.from(new Set(hosts));
+}
 
+function buildKodikPairs(hosts, tokens, preferred) {
   const pairs = [];
   const seen = new Set();
   const addPair = (host, token) => {
@@ -577,69 +592,172 @@ async function kodikSearch(params, hosts, tokens) {
       pairs.push({ host, token });
     }
   };
-  if (Date.now() - kodikWorking.at < KODIK_TOKEN_TTL_MS) {
-    addPair(kodikWorking.host, kodikWorking.token);
-  }
+  if (preferred) addPair(preferred.host, preferred.token);
   for (const host of hosts) for (const token of tokens) addPair(host, token);
+  return pairs;
+}
 
-  for (const pair of pairs) {
-    const host = pair.host;
-    const search = new URLSearchParams(params);
-    search.set('token', pair.token);
-    const shown = host + ' token\u2026' + pair.token.slice(-6);
-    const base = 'https://' + host;
-    const attempts = [
-      {
-        label: 'POST ' + shown,
-        url: base + '/search',
-        init: {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/x-www-form-urlencoded',
-            Accept: 'application/json',
-            'User-Agent': KODIK_UA,
-          },
-          body: search.toString(),
-        },
-      },
-      {
-        label: 'GET ' + shown,
-        url: base + '/search?' + search.toString(),
-        init: {
-          method: 'GET',
-          headers: { Accept: 'application/json', 'User-Agent': KODIK_UA },
-        },
-      },
-    ];
+function buildGetPlayerParams(params, token, translationType) {
+  const q = new URLSearchParams({ token, url: KODIK_SITE_ORIGIN });
+  const shikimoriId = params.get('shikimori_id');
+  const title = params.get('title');
+  if (shikimoriId) q.set('shikimoriID', shikimoriId);
+  if (title) q.set('title', title);
+  if (translationType) q.set('translationType', translationType);
+  return q;
+}
 
-    for (const attempt of attempts) {
-      let res;
+async function fetchKodikGetPlayerOnce(host, params, token, translationType, tried) {
+  const shown = host + '/get-player token\u2026' + token.slice(-6) + (translationType ? ' (' + translationType + ')' : '');
+  const url = 'https://' + host + '/get-player?' + buildGetPlayerParams(params, token, translationType).toString();
+  let res;
+  try {
+    res = await fetch(url, { headers: { Accept: 'application/json', 'User-Agent': KODIK_UA } });
+  } catch (err) {
+    tried.push('GET ' + shown + ' network error: ' + (err && err.message ? err.message : String(err)));
+    return { ok: false };
+  }
+  if (!res.ok) {
+    let body = '';
+    try {
+      body = (await res.text()).replace(/\s+/g, ' ').trim().slice(0, 160);
+    } catch (_) { /* body is optional context */ }
+    tried.push('GET ' + shown + ' -> HTTP ' + res.status + (body ? ': ' + body : ''));
+    return { ok: false };
+  }
+  let data;
+  try {
+    data = await res.json();
+  } catch (_) {
+    tried.push('GET ' + shown + ' returned a non-JSON body');
+    return { ok: false };
+  }
+  if (data && data.error) {
+    tried.push('GET ' + shown + ' -> ' + String(data.error).slice(0, 120));
+    return { ok: false };
+  }
+  return { ok: true, data };
+}
+
+async function fetchKodikGetPlayer(host, params, token, tried) {
+  const sub = await fetchKodikGetPlayerOnce(host, params, token, 'subtitles', tried);
+  if (!sub.ok) return null;
+  if (sub.data && sub.data.found && sub.data.allowed !== 0 && sub.data.link) {
+    return {
+      results: [{
+        link: sub.data.link,
+        quality: sub.data.quality || '',
+        translation: { title: sub.data.translation || 'Subtitles', type: 'subtitles' },
+      }],
+    };
+  }
+  const any = await fetchKodikGetPlayerOnce(host, params, token, '', tried);
+  if (!any.ok) return null;
+  if (any.data && any.data.found && any.data.allowed !== 0 && any.data.link) {
+    return {
+      results: [{
+        link: any.data.link,
+        quality: any.data.quality || '',
+        translation: { title: any.data.translation || '', type: 'voice' },
+      }],
+    };
+  }
+  if (any.data && any.data.found === false) return { results: [] };
+  tried.push('GET ' + host + '/get-player -> link unavailable (allowed=' + (any.data && any.data.allowed) + ')');
+  return null;
+}
+
+async function tryKodikSearchPair(host, token, params, tried) {
+  const search = new URLSearchParams(params);
+  search.set('token', token);
+  const shown = host + ' token\u2026' + token.slice(-6);
+  const base = 'https://' + host;
+  const attempts = [
+    {
+      label: 'POST ' + shown,
+      url: base + '/search',
+      init: {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          Accept: 'application/json',
+          'User-Agent': KODIK_UA,
+        },
+        body: search.toString(),
+      },
+    },
+    {
+      label: 'GET ' + shown,
+      url: base + '/search?' + search.toString(),
+      init: {
+        method: 'GET',
+        headers: { Accept: 'application/json', 'User-Agent': KODIK_UA },
+      },
+    },
+  ];
+
+  for (const attempt of attempts) {
+    let res;
+    try {
+      res = await fetch(attempt.url, attempt.init);
+    } catch (err) {
+      tried.push(attempt.label + ' network error: ' + (err && err.message ? err.message : String(err)));
+      continue;
+    }
+    if (res.ok) {
+      let data;
       try {
-        res = await fetch(attempt.url, attempt.init);
-      } catch (err) {
-        tried.push(attempt.label + ' network error: ' + (err && err.message ? err.message : String(err)));
+        data = await res.json();
+      } catch (_) {
+        tried.push(attempt.label + ' returned a non-JSON body');
         continue;
       }
-      if (res.ok) {
-        let data;
-        try {
-          data = await res.json();
-        } catch (_) {
-          tried.push(attempt.label + ' returned a non-JSON body');
-          continue;
-        }
-        if (data && data.error) {
-          tried.push(attempt.label + ' -> ' + String(data.error).slice(0, 120));
-          continue;
-        }
-        kodikWorking = { host: host, token: pair.token, at: Date.now() };
-        return { data, tried };
+      if (data && data.error) {
+        tried.push(attempt.label + ' -> ' + String(data.error).slice(0, 120));
+        continue;
       }
-      let body = '';
-      try {
-        body = (await res.text()).replace(/\s+/g, ' ').trim().slice(0, 160);
-      } catch (_) { /* body is optional context */ }
-      tried.push(attempt.label + ' -> HTTP ' + res.status + (body ? ': ' + body : ''));
+      return data;
+    }
+    let body = '';
+    try {
+      body = (await res.text()).replace(/\s+/g, ' ').trim().slice(0, 160);
+    } catch (_) { /* body is optional context */ }
+    tried.push(attempt.label + ' -> HTTP ' + res.status + (body ? ': ' + body : ''));
+  }
+  return null;
+}
+
+async function kodikSearch(params, hosts, tokens, playerHosts = KODIK_PLAYER_HOSTS_DEFAULT) {
+  const tried = [];
+  const workingFresh = Boolean(kodikWorking.host && kodikWorking.token && Date.now() - kodikWorking.at < KODIK_TOKEN_TTL_MS);
+
+  if (workingFresh && kodikWorking.mode === 'get-player' && kodikWorking.token === tokens[0]) {
+    const data = await fetchKodikGetPlayer(kodikWorking.host, params, kodikWorking.token, tried);
+    if (data) {
+      kodikWorking.at = Date.now();
+      return { data, tried };
+    }
+  }
+
+  const preferredSearch = workingFresh && kodikWorking.mode === 'search' && tokens.includes(kodikWorking.token) ? kodikWorking : null;
+  for (const pair of buildKodikPairs(hosts, tokens, preferredSearch)) {
+    const data = await tryKodikSearchPair(pair.host, pair.token, params, tried);
+    if (data) {
+      kodikWorking = { host: pair.host, token: pair.token, mode: 'search', at: Date.now() };
+      return { data, tried };
+    }
+  }
+
+  const preferredPlayer = workingFresh && kodikWorking.mode === 'get-player' && tokens.includes(kodikWorking.token) ? kodikWorking : null;
+  for (const pair of buildKodikPairs(playerHosts, tokens, preferredPlayer)) {
+    if (workingFresh && kodikWorking.mode === 'get-player' && kodikWorking.token === tokens[0] &&
+        pair.host === kodikWorking.host && pair.token === kodikWorking.token) {
+      continue;
+    }
+    const data = await fetchKodikGetPlayer(pair.host, params, pair.token, tried);
+    if (data) {
+      kodikWorking = { host: pair.host, token: pair.token, mode: 'get-player', at: Date.now() };
+      return { data, tried };
     }
   }
 
@@ -817,15 +935,18 @@ async function handleApi(request, env, url, ctx) {
     const loader = await kodikLoader();
     const tokens = await kodikTokens(env);
     const hosts = await kodikApiHosts(env);
+    const playerHosts = await kodikPlayerHosts(env);
     let probe = { tried: [], data: null };
     if (tokens.length) {
-      probe = await kodikSearch(new URLSearchParams({ title: 'K-On!', limit: '1' }), hosts, tokens);
+      probe = await kodikSearch(new URLSearchParams({ title: 'K-On!', limit: '1' }), hosts, tokens, playerHosts);
     }
     return json({
       tokenSource: env.KODIK_TOKEN ? 'secret' : loader.tokens.length ? 'loader-script' : 'none',
       tokenCandidates: tokens.length,
       hostsFromLoader: loader.hosts,
+      playerHostsFromLoader: loader.playerHosts,
       hostsTried: hosts,
+      playerHostsTried: playerHosts,
       ok: Boolean(probe.data),
       resultCount: probe.data && Array.isArray(probe.data.results) ? probe.data.results.length : 0,
       attempts: probe.tried,
@@ -848,7 +969,7 @@ async function handleApi(request, env, url, ctx) {
     if (shikimoriId) params.set('shikimori_id', shikimoriId);
     else params.set('title', title);
 
-    const { data, error } = await kodikSearch(params, await kodikApiHosts(env), tokens);
+    const { data, error } = await kodikSearch(params, await kodikApiHosts(env), tokens, await kodikPlayerHosts(env));
     if (error) return fail('Kodik search failed - ' + error, 502, 'kodik.upstream');
 
     const results = Array.isArray(data.results) ? data.results : [];
