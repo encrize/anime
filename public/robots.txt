@@ -1,7 +1,7 @@
 # AniWired
 #
 # Search indexing is intentionally disabled. The site embeds third-party
-# players (AniLibria, Kodik) and lives on a subdomain of the main encrize.vip
+# players (Kodik) and lives on a subdomain of the main encrize.vip
 # domain, so being indexed is a liability rather than a growth channel.
 # Growth happens through links shared with friends.
 User-agent: *

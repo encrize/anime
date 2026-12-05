@@ -13,12 +13,8 @@ const API  = 'https://anilibria.top/api/v1';
     resumeSlot:$('#resumeSlot'), detailState:$('#detailState'),
     poster:$('#dPoster'), title:$('#dTitle'), sub:$('#dSub'), chips:$('#dChips'),
     desc:$('#dDesc'), teamSel:$('#teamSel'), episodes:$('#episodes'),
-    playerWrap:$('#playerWrap'), video:$('#video'),
-    timeline:$('#timeline'), playBtn:$('#playBtn'), muteBtn:$('#muteBtn'),
-    volume:$('#volume'), timeLabel:$('#timeLabel'), subBtn:$('#subBtn'),
-    qualitySel:$('#qualitySel'), fsBtn:$('#fsBtn'), ambientBtn:$('#ambientBtn'),
-    sourceTabs:$('#sourceTabs'), embedWrap:$('#embedWrap'), embedFrame:$('#embedFrame'),
-    logo:$('#logoBtn'), pipBtn:$('#pipBtn'), rewBtn:$('#rewBtn'), fwdBtn:$('#fwdBtn'),
+    embedWrap:$('#embedWrap'), embedFrame:$('#embedFrame'),
+    logo:$('#logoBtn'),
     miniReturn:$('#miniReturn'), mrPoster:$('#mrPoster'), mrTitle:$('#mrTitle'),
     mrClose:$('#mrClose'), toast:$('#toast'),
     resultsSub:$('#resultsSub'), navHome:$('#navHome'), navNew:$('#navNew'),
@@ -31,22 +27,9 @@ const API  = 'https://anilibria.top/api/v1';
   };
 
   /* state */
-  let hls = null;
   let catalogGeneration = 0;
-  let titleRequest = 0, kodikRequest = 0, streamRequest = 0, streamReady = null;
-  let current = { title:null, host:'', episodes:[], ep:null, quality:'fhd', mode:'libria', kodikLink:undefined, malId:undefined };
-
-  const ICON = {
-    play:'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>',
-    pause:'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>',
-    vol:'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 10v4h4l5 5V5L7 10H3z"/><path d="M16 8a5 5 0 010 8" fill="none" stroke="currentColor" stroke-width="2"/></svg>',
-    mute:'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 10v4h4l5 5V5L7 10H3z"/><path d="M16 9l5 6M21 9l-5 6" stroke="currentColor" stroke-width="2"/></svg>',
-    fs:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>',
-    ambient:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></svg>',
-    pip:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><rect x="12" y="11" width="7" height="5" rx="1" fill="currentColor"/></svg>',
-    rew:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M11 18L3 12l8-6v12z"/><path d="M21 18l-8-6 8-6v12z"/></svg>',
-    fwd:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M13 18l8-6-8-6v12z"/><path d="M3 18l8-6-8-6v12z"/></svg>',
-  };
+  let titleRequest = 0, kodikRequest = 0;
+  let current = { title:null, host:'', episodes:[], ep:null, mode:'kodik', kodikLink:undefined, malId:undefined };
 
   /* API helpers */
   async function api(path){
@@ -64,9 +47,8 @@ const API  = 'https://anilibria.top/api/v1';
     el.detail.classList.add('hidden');
     el.home.classList.remove('hidden');
     if(!keepPlayer){
-      saveProgress(); el.video.pause();
+      saveProgress();
       ++kodikRequest; ++titleRequest;
-      teardownPlayer();
       el.embedWrap.classList.add('hidden');
       el.embedFrame.src = 'about:blank';
     }
@@ -83,9 +65,7 @@ const API  = 'https://anilibria.top/api/v1';
   }
 
   function isPlayerLive(){
-    const libriaLive = current.mode === 'libria' && current.ep != null && !el.playerWrap.classList.contains('hidden');
-    const kodikLive  = current.mode === 'kodik' && !!current.kodikLink && !el.embedWrap.classList.contains('hidden');
-    return libriaLive || kodikLive;
+    return current.mode === 'kodik' && !!current.kodikLink && !el.embedWrap.classList.contains('hidden');
   }
   function updateMiniReturn(){
     const onHome = !el.home.classList.contains('hidden');
@@ -277,44 +257,45 @@ const API  = 'https://anilibria.top/api/v1';
     el.results.appendChild(frag);
   }
 
+  function renderTitleDetail(t, resume){
+    current.title = t;
+    current.episodes = [];
+    current.kodikLink = undefined;
+    current.ep = null;
+
+    el.poster.src = posterUrl(t);
+    el.title.textContent = titleName(t);
+    el.sub.textContent = [t.name && t.name.english, t.type && (t.type.description || t.type.value), releaseYear(t)].filter(Boolean).join(' • ');
+    el.desc.textContent = (t.description || '').replace(/\n{3,}/g, '\n\n');
+
+    el.chips.innerHTML = '';
+    (t.genres || []).slice(0,6).forEach(g => addChip(typeof g === 'string' ? g : g.name, true));
+    if(t.publish_day && t.publish_day.description) addChip(t.publish_day.description);
+
+    el.teamSel.innerHTML = '<option>Kodik - switch inside the player</option>';
+    el.episodes.innerHTML = '<p class="hint">Episodes, dubs and subtitles are switched right inside the Kodik player below.</p>';
+
+    current.mode = 'kodik';
+    if(window.__awPrepareKodik) window.__awPrepareKodik(t, resume);
+    return setMode('kodik');
+  }
+
   /* open a title detail */
   async function openTitle(id, resume){
     const request = ++titleRequest; ++kodikRequest;
-    saveProgress(); teardownPlayer(); el.video.pause();
+    saveProgress();
     el.embedWrap.classList.add('hidden'); el.embedFrame.src = 'about:blank';
     current.title = null; current.ep = null; current.kodikLink = undefined;
     showDetail();
-    el.playerWrap.classList.add('hidden');
     el.detailState.classList.remove('hidden');
     el.detailState.innerHTML = '<div class="spinner"></div>Loading…';
     try{
       const t = await getTitle(id);
       if(request !== titleRequest) return;
-      current.title = t;
-      current.episodes = Array.isArray(t.episodes) ? t.episodes : [];
-      current.kodikLink = undefined; current.malId = undefined; current.ep = null;
-      setKodikOnlyTabs(false);
-      setMode('libria');
-      el.detailState.classList.add('hidden');
-
-      el.poster.src = posterUrl(t);
-      el.title.textContent = titleName(t);
-      el.sub.textContent = [t.name && t.name.english, t.type && (t.type.description || t.type.value), releaseYear(t)].filter(Boolean).join(' • ');
-      el.desc.textContent = (t.description || '').replace(/\n{3,}/g, '\n\n');
-
-      el.chips.innerHTML = '';
-      (t.genres || []).slice(0,6).forEach(g => addChip(typeof g === 'string' ? g : g.name, true));
-      if(t.publish_day && t.publish_day.description) addChip(t.publish_day.description);
-
-      el.teamSel.innerHTML = '';
-      // Voice actors are tagged in Russian ("озвучка" = voice acting) by AniLibria.
-      const voices = (t.members || [])
-        .filter(m => m.role && /озвуч|voic|dub/i.test(m.role.description || m.role.value || ''))
-        .map(m => m.nickname || (m.user && m.user.name) || '')
-        .filter(Boolean);
-      el.teamSel.innerHTML = '<option>' + escapeHtml(voices.length ? voices.join(', ') : 'AniLibria') + '</option>';
-
-      renderEpisodes(resume);
+      current.malId = undefined;
+      const epTotal = totalEpisodesOf(t);
+      if(epTotal > 0) t._eps = epTotal;
+      return renderTitleDetail(t, resume);
     }catch(e){
       if(request === titleRequest) el.detailState.textContent = 'Loading error: ' + e.message;
     }
@@ -335,138 +316,13 @@ const API  = 'https://anilibria.top/api/v1';
     el.chips.appendChild(c);
   }
 
-  /* The real episode count of a release. AniLibria only lists the episodes it
-     has actually dubbed, so a long-running show (One Piece) looks like it has
-     4 episodes. The release object still reports the true total, so read it
-     and tell people where the rest of the episodes are. */
+  /* The real episode count of a release. */
   function totalEpisodesOf(t){
     if(!t) return 0;
     const cand = [t._epsTotal, t.episodes_total, t.episodes_count, t.total_episodes,
                   t.count_episodes, t._eps];
     for(const c of cand){ const n = parseInt(c, 10); if(n > 0) return n; }
     return Array.isArray(t.episodes) ? t.episodes.length : 0;
-  }
-
-  /* episodes list */
-  function renderEpisodes(resume){
-    el.episodes.innerHTML = '';
-    if(!current.episodes.length){ el.episodes.innerHTML='<p class="hint">Episodes unavailable.</p>'; return; }
-    paintEpisodeNote(totalEpisodesOf(current.title));
-    current.episodes.forEach((ep, i) => {
-      const b = document.createElement('button');
-      b.className='ep'; b.dataset.idx = i;
-      b.textContent = 'Episode ' + (ep.ordinal != null ? ep.ordinal : (i+1));
-      b.onclick = () => selectEpisode(i);
-      el.episodes.appendChild(b);
-    });
-    if(resume && resume.idx != null && current.episodes[resume.idx]){
-      playEpisode(resume.idx, resume.quality, resume.time);
-    }
-    // The real total arrives from AniList a moment later.
-    const t0 = current.title;
-    resolveEpisodeTotal(t0).then(n => {
-      if(current.title === t0 && current.mode !== 'kodik') paintEpisodeNote(Math.max(n, totalEpisodesOf(t0)));
-    }).catch(()=>{});
-  }
-
-  function paintEpisodeNote(total){
-    const old = document.getElementById('epNote');
-    if(old) old.remove();
-    if(!(total > current.episodes.length)) return;
-    const note = document.createElement('p');
-    note.id = 'epNote';
-    note.className = 'hint';
-    note.style.width = '100%';
-    note.textContent = 'AniLibria dubbed ' + current.episodes.length + ' of ' + total +
-      ' episodes. Switch to the Kodik tab above for the full run.';
-    el.episodes.insertBefore(note, el.episodes.firstChild);
-  }
-
-  function qualitiesOf(ep){
-    const map = [ ['hls_1080','1080p'], ['hls_720','720p'], ['hls_480','480p'] ];
-    return map.filter(p => ep[p[0]]).map(p => ({ key:p[0], label:p[1] }));
-  }
-  const streamUrl = (ep, q) => ep[q];
-
-  /* hls.js is fetched on first use instead of on every page load (audit P-2).
-     Point HLS_SRC at '/vendor/hls.min.js' once the file is self-hosted; that
-     also removes the last third-party script origin from the CSP (audit S-5). */
-  const HLS_SRC = 'https://cdn.jsdelivr.net/npm/hls.js@1.5.13/dist/hls.min.js';
-  let hlsPromise = null;
-  function loadHls(){
-    if(window.Hls) return Promise.resolve();
-    if(hlsPromise) return hlsPromise;
-    hlsPromise = new Promise((resolve, reject) => {
-      const s = document.createElement('script');
-      s.src = HLS_SRC;
-      s.crossOrigin = 'anonymous';
-      s.onload = resolve;
-      s.onerror = () => { hlsPromise = null; reject(new Error('hls.js failed to load')); };
-      document.head.appendChild(s);
-    });
-    return hlsPromise;
-  }
-
-  /* load + play a stream via hls.js */
-  async function loadStream(url, seekTo){
-    teardownPlayer();
-    const request = streamRequest;
-    const v = el.video;
-    // Safari plays HLS natively, so it never needs the library at all.
-    if(!v.canPlayType('application/vnd.apple.mpegurl') && !window.Hls){
-      try{ await loadHls(); }
-      catch(_){
-        el.detailState.classList.remove('hidden');
-        el.detailState.textContent = 'Could not load the video player. Check your connection and try again.';
-        return;
-      }
-    }
-    if(request !== streamRequest || current.mode !== 'libria') return;
-    if(v.canPlayType('application/vnd.apple.mpegurl')){
-      v.src = url; // native HLS (Safari)
-    } else if(window.Hls && Hls.isSupported()){
-      hls = new Hls({ maxBufferLength:30, capLevelToPlayerSize:true });
-      hls.loadSource(url);
-      hls.attachMedia(v);
-    } else {
-      el.detailState.classList.remove('hidden');
-      el.detailState.textContent = 'HLS is not supported in this browser.';
-      return;
-    }
-    const onReady = () => {
-      if(request !== streamRequest) return;
-      if(seekTo) v.currentTime = seekTo;
-      current.libriaRestoring = false;
-      saveProgress();
-      v.play().catch(()=>{});
-      v.removeEventListener('loadedmetadata', onReady);
-    };
-    streamReady = onReady;
-    v.addEventListener('loadedmetadata', onReady, { once:true });
-  }
-
-  function teardownPlayer(){
-    ++streamRequest;
-    if(streamReady){ el.video.removeEventListener('loadedmetadata', streamReady); streamReady = null; }
-    if(hls){ hls.destroy(); hls=null; }
-    if(document.pictureInPictureElement){ document.exitPictureInPicture().catch(()=>{}); }
-    if(typeof stopAmbient === 'function') stopAmbient(false);
-  }
-
-  /* Picture-in-Picture */
-  async function enterPip(){
-    const v = el.video;
-    if(current.mode !== 'libria' || el.playerWrap.classList.contains('hidden')) return false;
-    if(!document.pictureInPictureEnabled || v.disablePictureInPicture) return false;
-    if(document.pictureInPictureElement) return true;
-    try{ if(v.readyState >= 1){ await v.requestPictureInPicture(); return true; } }catch(e){}
-    return false;
-  }
-  async function togglePip(){
-    try{
-      if(document.pictureInPictureElement){ await document.exitPictureInPicture(); }
-      else { const ok = await enterPip(); if(!ok) toast('Picture-in-Picture is not available for this source'); }
-    }catch(e){ toast('Couldn\'t enable Picture-in-Picture'); }
   }
 
   /* tiny toast helper */
@@ -478,51 +334,12 @@ const API  = 'https://anilibria.top/api/v1';
     toastTimer = setTimeout(() => el.toast.classList.remove('show'), 2600);
   }
 
-  /* play a specific episode */
-  function playEpisode(idx, quality, seekTo){
-    saveProgress();
-    const ep = current.episodes[idx];
-    if(!ep) return;
-    el.video.pause();
-    current.libriaRestoring = true;
-    el.video.removeAttribute('src'); el.video.load();
-    current.ep = idx;
-    current.mode = 'libria';
-    el.embedWrap.classList.add('hidden'); el.embedFrame.src = 'about:blank';
-    $$('.src-tab', el.sourceTabs).forEach(b => b.classList.toggle('active', b.dataset.src === 'libria'));
-    const qs = qualitiesOf(ep);
-    if(!qs.length){ alert('No video stream for this episode.'); return; }
-    current.quality = (quality && qs.some(q=>q.key===quality)) ? quality : qs[0].key;
-
-    el.qualitySel.innerHTML = qs.map(q => '<option value="'+q.key+'"'+(q.key===current.quality?' selected':'')+'>'+q.label+'</option>').join('');
-
-    $$('.ep', el.episodes).forEach(b => b.classList.toggle('active', +b.dataset.idx === idx));
-
-    el.playerWrap.classList.remove('hidden');
-    loadStream(streamUrl(ep, current.quality), seekTo);
-    saveProgress();
-  }
-
-  /* switch quality, keep position */
-  el.qualitySel.onchange = () => {
-    const ep = current.episodes[current.ep];
-    const t = el.video.currentTime;
-    current.libriaRestoring = true;
-    current.quality = el.qualitySel.value;
-    loadStream(streamUrl(ep, current.quality), t);
-    saveProgress();
-  };
-
-  function selectEpisode(i){ current.mode === 'kodik' && window.__awSetKodikEpisode ? window.__awSetKodikEpisode(i, 0) : playEpisode(i); }
+  function selectEpisode(i){ if(window.__awSetKodikEpisode) window.__awSetKodikEpisode(i, 0); }
 
   function setMode(mode){
-    if(current.mode !== mode) saveProgress();
-    current.mode = mode;
-    $$('.src-tab', el.sourceTabs).forEach(b => b.classList.toggle('active', b.dataset.src === mode));
-    if(mode === 'kodik') return loadKodik();
-    ++kodikRequest;
-    el.embedWrap.classList.add('hidden'); el.embedFrame.src = 'about:blank';
-    if(current.ep != null) playEpisode(current.ep);
+    if(current.mode !== 'kodik') saveProgress();
+    current.mode = 'kodik';
+    return loadKodik();
   }
 
   // Same-origin proxy in worker/worker.js. kodikapi.com and kodik-add.com send
@@ -549,8 +366,7 @@ const API  = 'https://anilibria.top/api/v1';
     }catch(e){ if(current.title === t) current.malId = null; return null; }
   }
 
-  /* Neither source knows how many episodes a show really has: AniLibria lists
-     only what it dubbed, and Kodik reports nothing at all. AniList does, so ask
+  /* Kodik reports nothing about total episode count. AniList does, so ask
      it once per title and cache the answer on the title object. */
   async function resolveEpisodeTotal(t){
     if(!t) return 0;
@@ -639,8 +455,6 @@ const API  = 'https://anilibria.top/api/v1';
     const request = ++kodikRequest, title = current.title;
     const valid = () => request === kodikRequest && current.title === title && current.mode === 'kodik';
     if(window.__awEnsureKodik) window.__awEnsureKodik(title);
-    el.video.pause(); teardownPlayer();
-    el.playerWrap.classList.add('hidden');
     const mount = link => {
       if(!valid()) return;
       current.kodikLink = withKodikEpisode(link);
@@ -788,201 +602,19 @@ const API  = 'https://anilibria.top/api/v1';
     }catch(e){ return []; }
   }
 
-  function setKodikOnlyTabs(kodikOnly){
-    const libria = $$('.src-tab', el.sourceTabs).find(b => b.dataset.src === 'libria');
-    if(libria) libria.classList.toggle('hidden', !!kodikOnly);
-  }
-
   async function openKodikTitle(t, resume){
     ++titleRequest; ++kodikRequest;
-    saveProgress(); teardownPlayer(); el.video.pause();
+    saveProgress();
     showDetail();
-    el.playerWrap.classList.add('hidden');
     el.embedWrap.classList.add('hidden'); el.embedFrame.src = 'about:blank';
     el.detailState.classList.add('hidden');
-    current.title = t;
-    current.episodes = [];
-    current.kodikLink = undefined;
     current.malId = (t._mal ?? null);
-    current.ep = null;
-
-    el.poster.src = posterUrl(t);
-    el.title.textContent = titleName(t);
-    el.sub.textContent = [t.name && t.name.english, t.type && t.type.description, releaseYear(t)].filter(Boolean).join(' • ');
-    el.desc.textContent = (t.description || '').replace(/\n{3,}/g,'\n\n');
-    el.chips.innerHTML = '';
-    (t.genres || []).slice(0,6).forEach(g => addChip(typeof g === 'string' ? g : g.name, true));
-    el.teamSel.innerHTML = '<option>Kodik - switch inside the player</option>';
-    el.episodes.innerHTML = '<p class="hint">Episodes, dubs and subtitles are switched right inside the Kodik player below.</p>';
-
-    setKodikOnlyTabs(true);
-    current.mode = 'kodik';
-    if(window.__awPrepareKodik) window.__awPrepareKodik(t, resume);
-    return setMode('kodik');
+    return renderTitleDetail(t, resume);
   }
 
-  /* Custom player controls */
-  const v = el.video;
-  el.playBtn.innerHTML = ICON.play;
-  el.muteBtn.innerHTML = ICON.vol;
-  el.fsBtn.innerHTML   = ICON.fs;
-  el.ambientBtn.innerHTML = ICON.ambient;
-  el.pipBtn.innerHTML = ICON.pip;
-  el.rewBtn.innerHTML = ICON.rew;
-  el.fwdBtn.innerHTML = ICON.fwd;
-
-  /* restore saved volume */
-  (function restoreVolume(){
-    const sv = parseFloat(localStorage.getItem('aniwired:vol'));
-    if(!isNaN(sv)){ v.volume = sv; el.volume.value = sv; }
-    if(localStorage.getItem('aniwired:muted') === '1'){ v.muted = true; }
-  })();
-
-  /* skip buttons */
-  el.rewBtn.onclick = () => { v.currentTime = Math.max(0, v.currentTime - 10); };
-  el.fwdBtn.onclick = () => { v.currentTime = Math.min(v.duration || Infinity, v.currentTime + 10); };
-
-  el.pipBtn.onclick = togglePip;
-  v.addEventListener('enterpictureinpicture', () => { el.pipBtn.classList.add('active'); });
-  v.addEventListener('leavepictureinpicture', () => {
-    el.pipBtn.classList.remove('active');
-    if(!el.detail.classList.contains('hidden')) return;
-    v.pause();
-    updateMiniReturn();
-  });
-
-  const ambient = {
-    canvas: $('#ambientCanvas'),
-    stage:  $('#playerStage'),
-    ctx:    null,
-    raf:    0,
-    last:   0,
-    enabled: localStorage.getItem('aniwired:ambient') !== '0',
-  };
-  ambient.ctx = ambient.canvas.getContext('2d');
-  ambient.canvas.width = 32; ambient.canvas.height = 18;
-
-  function ambientLoop(ts){
-    ambient.raf = requestAnimationFrame(ambientLoop);
-    if(ts - ambient.last < 110) return;            // ~9 fps - smooth glow, light CPU
-    ambient.last = ts;
-    if(v.paused || v.readyState < 2) return;
-    try{ ambient.ctx.drawImage(v, 0, 0, ambient.canvas.width, ambient.canvas.height); }catch(e){}
-  }
-  function startAmbient(){
-    if(!ambient.enabled || current.mode !== 'libria' || v.paused) return;
-    ambient.stage.classList.add('ambient-on');
-    if(!ambient.raf){ ambient.last = 0; ambient.raf = requestAnimationFrame(ambientLoop); }
-  }
-  function stopAmbient(keepGlow){
-    if(ambient.raf){ cancelAnimationFrame(ambient.raf); ambient.raf = 0; }
-    if(!keepGlow){ ambient.stage.classList.remove('ambient-on'); ambient.ctx.clearRect(0,0,ambient.canvas.width,ambient.canvas.height); }
-  }
-  function setAmbient(on){
-    ambient.enabled = on;
-    localStorage.setItem('aniwired:ambient', on ? '1' : '0');
-    el.ambientBtn.classList.toggle('active', on);
-    el.ambientBtn.title = on ? 'Ambient Light: on' : 'Ambient Light: off';
-    on ? startAmbient() : stopAmbient(false);
-  }
-  el.ambientBtn.onclick = () => setAmbient(!ambient.enabled);
-  document.addEventListener('visibilitychange', () => { document.hidden ? stopAmbient(true) : startAmbient(); });
-  el.ambientBtn.classList.toggle('active', ambient.enabled);
-  el.ambientBtn.title = ambient.enabled ? 'Ambient Light: on' : 'Ambient Light: off';
-
-  function togglePlay(){ v.paused ? v.play() : v.pause(); }
-  el.playBtn.onclick = togglePlay;
-  v.onclick = togglePlay;
-  v.onplay  = () => { el.playBtn.innerHTML = ICON.pause; el.playerWrap.classList.remove('paused'); startAmbient(); };
-  v.onpause = () => { el.playBtn.innerHTML = ICON.play;  el.playerWrap.classList.add('paused'); stopAmbient(true); };
-
-  v.ontimeupdate = () => {
-    if(v.duration){
-      el.timeline.value = (v.currentTime / v.duration) * 100;
-      el.timeline.style.background =
-        'linear-gradient(90deg,var(--accent) ' + el.timeline.value + '%,rgba(255,255,255,.18) ' + el.timeline.value + '%)';
-    }
-    el.timeLabel.textContent = fmt(v.currentTime) + ' / ' + fmt(v.duration);
-    throttleSave();
-  };
-  el.timeline.oninput = () => { if(v.duration) v.currentTime = (el.timeline.value/100) * v.duration; };
-
-  el.volume.oninput = () => { v.volume = el.volume.value; v.muted = v.volume === 0; updateMute(); persistVolume(); };
-  el.muteBtn.onclick = () => { v.muted = !v.muted; updateMute(); persistVolume(); };
-  function updateMute(){
-    el.muteBtn.innerHTML = (v.muted || v.volume===0) ? ICON.mute : ICON.vol;
-    if(!v.muted && v.volume>0) el.volume.value = v.volume;
-  }
-  function persistVolume(){
-    localStorage.setItem('aniwired:vol', String(v.volume));
-    localStorage.setItem('aniwired:muted', v.muted ? '1' : '0');
-  }
-  updateMute();
-
-  el.subBtn.onclick = () => {
-    const tracks = v.textTracks;
-    if(!tracks || !tracks.length){ el.subBtn.title='Subtitles unavailable'; el.subBtn.style.opacity=.4; return; }
-    const on = tracks[0].mode !== 'showing';
-    for(const tr of tracks) tr.mode = on ? 'showing' : 'hidden';
-    el.subBtn.classList.toggle('active', on);
-  };
-
-  function fsElement(){
-    return document.fullscreenElement || document.webkitFullscreenElement ||
-           document.webkitCurrentFullScreenElement || null;
-  }
-  function pseudoFs(on){
-    el.playerWrap.classList.toggle('pseudo-fs', on);
-    document.body.classList.toggle('pseudo-fs-lock', on);
-  }
-  function iosVideoFs(){
-    const vid = el.video;
-    if(vid && typeof vid.webkitEnterFullscreen === 'function'){
-      try{ vid.webkitEnterFullscreen(); return true; }catch(e){}
-    }
-    return false;
-  }
-  function toggleFullscreen(){
-    const box = el.playerWrap;
-    if(box.classList.contains('pseudo-fs')){ pseudoFs(false); return; }
-    if(fsElement()){
-      const exit = document.exitFullscreen || document.webkitExitFullscreen || document.webkitCancelFullScreen;
-      if(exit) exit.call(document);
-      return;
-    }
-    const req = box.requestFullscreen || box.webkitRequestFullscreen || box.webkitRequestFullScreen;
-    if(!req){ if(!iosVideoFs()) pseudoFs(true); return; }
-    try{
-      const out = req.call(box);
-      if(out && out.catch) out.catch(() => { if(!iosVideoFs()) pseudoFs(true); });
-    }catch(e){ if(!iosVideoFs()) pseudoFs(true); }
-  }
-  el.fsBtn.onclick = toggleFullscreen;
-  document.addEventListener('keydown', e => {
-    if(e.key === 'Escape' && el.playerWrap.classList.contains('pseudo-fs')) pseudoFs(false);
-  });
-
-  document.addEventListener('keydown', e => {
-    if($('#authBack').classList.contains('show') || el.detail.classList.contains('hidden') || el.playerWrap.classList.contains('hidden')) return;
-    const ae = document.activeElement;
-    if(ae && (['INPUT','SELECT','TEXTAREA'].includes(ae.tagName) || ae.isContentEditable)) return;
-    if(e.code==='Space'){ e.preventDefault(); togglePlay(); }
-    if(e.code==='ArrowRight') v.currentTime += 5;
-    if(e.code==='ArrowLeft')  v.currentTime -= 5;
-    if(e.code==='KeyF') el.fsBtn.click();
-    if(e.code==='KeyM') el.muteBtn.click();
-    if(e.code==='KeyP'){ e.preventDefault(); togglePip(); }
-    if(e.code==='KeyJ') v.currentTime = Math.max(0, v.currentTime - 10);
-    if(e.code==='KeyL') v.currentTime += 10;
-  });
-
-  /* localStorage persistence */
-  let lastSave = 0;
-  function throttleSave(){ const now=Date.now(); if(now-lastSave>4000){ lastSave=now; saveProgress(); } }
   // Persistence belongs to account.js (verified account / guest scopes).
   // No unscoped fallback: if that module fails to load, do not overwrite old backups.
   function saveProgress(){}
-  v.addEventListener('pause', () => saveProgress());
   window.addEventListener('beforeunload', () => saveProgress());
 
   function renderResume(){} // implemented by account.js
@@ -990,7 +622,6 @@ const API  = 'https://anilibria.top/api/v1';
   /* helpers */
   function titleName(t){ return (t.name && (t.name.main || t.name.english)) || t.alias || 'Untitled'; }
   function releaseYear(t){ return (t.year && typeof t.year === 'object') ? t.year.value : t.year; }
-  function fmt(s){ s=Math.floor(s||0); const m=Math.floor(s/60), sec=s%60; return m+':' + String(sec).padStart(2,'0'); }
   /* Also escapes ' and / now (audit S-8). Previously a single unquoted
      attribute anywhere in the 4000-line template soup would have turned a
      comment body or an externally supplied title into stored XSS. */
@@ -1008,16 +639,13 @@ const API  = 'https://anilibria.top/api/v1';
   /* search wiring */
   el.searchInput.addEventListener('input', () => {
     ++catalogGeneration;
-    if(!el.detail.classList.contains('hidden') && current.mode === 'libria' && !el.video.paused){
-      enterPip();
-    }
   });
 
   const runCatalogSearch = debounce(async (q, request) => {
     if(request !== catalogGeneration || el.searchInput.value.trim() !== q) return;
     if(window.__awFilteredCatalog && window.__awFilteredCatalog(q)) return;
     const isCurrent = () => request === catalogGeneration && el.searchInput.value.trim() === q && !el.home.classList.contains('hidden');
-    const keepPlaying = isPlayerLive() && (!el.video.paused || current.mode === 'kodik' || document.pictureInPictureElement);
+    const keepPlaying = isPlayerLive();
     if(!q){ if(!el.detail.classList.contains('hidden')) showHome(keepPlaying); loadHome(); return; }
     if(!el.detail.classList.contains('hidden')) showHome(keepPlaying);
     hideHero();
@@ -1033,9 +661,7 @@ const API  = 'https://anilibria.top/api/v1';
       ]);
       if(!isCurrent()) return;
       // Keep "!" and pair the name with the year: sequels often differ from
-      // season 1 by punctuation alone ("K-On!" vs "K-On!!"). Stripping it made
-      // the later season look like a duplicate of the AniLibria entry and it
-      // was silently dropped from the results.
+      // season 1 by punctuation alone ("K-On!" vs "K-On!!").
       // Cyrillic (а-яё) is kept on purpose so Russian titles dedupe correctly.
       const norm = s => String(s || '').toLowerCase().replace(/[^a-z0-9а-яё!]+/gi, '').trim();
       const yr = t => String(releaseYear(t) || '');
@@ -1051,14 +677,10 @@ const API  = 'https://anilibria.top/api/v1';
                  t.name && t.name.romaji, t.name && t.name.native]
           .some(n => { const k = norm(n); return k && libriaKeys.has(k + '|' + y); });
       });
-      // AniLibria's own search is fuzzy, so rank the whole merged list: exact
-      // title matches first, unrelated fuzzy hits last.
       const merged = alRankMatches([...libria, ...extras], q);
       if(!merged.length){ el.results.innerHTML = '<p class="hint">Nothing found.</p>'; return; }
       el.resultsTitle.textContent = 'Results: "' + q + '"';
-      el.resultsSub.textContent = (libria.length && extras.length)
-        ? 'AniLibria + extended catalog (Kodik)'
-        : (extras.length ? 'Extended catalog (Kodik)' : 'AniLibria');
+      el.resultsSub.textContent = merged.length + ' titles';
       renderResults(merged);
     }
     catch(err){ if(isCurrent()) el.results.innerHTML = '<p class="hint">Search error: '+escapeHtml(err.message)+'</p>'; }
@@ -1070,8 +692,7 @@ const API  = 'https://anilibria.top/api/v1';
   function goHome(){
     ++catalogGeneration;
     el.searchInput.value = '';
-    const keepPlaying = isPlayerLive() && (!el.video.paused || current.mode === 'kodik' || document.pictureInPictureElement);
-    showHome(keepPlaying);
+    showHome(isPlayerLive());
     el.resultsTitle.textContent = 'New episodes';
     loadHome();
   }
@@ -1121,16 +742,11 @@ const API  = 'https://anilibria.top/api/v1';
   el.mrClose.onclick = e => {
     e.stopPropagation();
     saveProgress(); ++kodikRequest; ++titleRequest;
-    if(document.pictureInPictureElement){ document.exitPictureInPicture().catch(()=>{}); }
-    teardownPlayer();
-    el.video.pause(); el.video.removeAttribute('src'); el.video.load();
     el.embedFrame.src = 'about:blank'; current.kodikLink = undefined;
-    el.playerWrap.classList.add('hidden'); el.embedWrap.classList.add('hidden');
+    el.embedWrap.classList.add('hidden');
     current.ep = null;
     el.miniReturn.classList.remove('show');
   };
-
-  $$('.src-tab', el.sourceTabs).forEach(b => b.onclick = () => setMode(b.dataset.src));
 
   async function topTitles(){
     const d = new Date(); d.setMonth(d.getMonth() - 12);

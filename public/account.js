@@ -123,7 +123,7 @@
           poster:safePoster(String(it.poster || '')).slice(0,600), idx:number(it.idx),
           time:number(it.time), duration:number(it.duration), quality:String(it.quality || '').slice(0,32),
           epLabel:String(it.epLabel ?? (number(it.idx) + 1)).slice(0,32), epTotal:number(it.epTotal),
-          source:it.source === 'kodik' || isKodikId(it.id) ? 'kodik' : 'libria',
+          source:'kodik',
           seen:[...new Set((Array.isArray(it.seen) ? it.seen : []).map(number))].sort((a,b)=>a-b).slice(0,2000),
           ts:Math.min(number(it.ts), Date.now()),
           kodik:it.kodik && typeof it.kodik === 'object' ? {
@@ -314,15 +314,12 @@
 
     /* A title must be actually watched before it lands in the history.
        Simply opening a page (or letting the player load) is not enough:
-       WATCH_MIN seconds have to go by. This works for both players --
-       the built-in <video> element and the Kodik iframe, whose position is
-       reported over postMessage into kodikState. */
+       WATCH_MIN seconds have to go by. The Kodik iframe reports its position
+       over postMessage into kodikState. */
     const WATCH_MIN = 30;
     const watch = { key:'', base:null, last:null, acc:0 };
     function watchPos(){
-      if(current.mode === 'kodik') return kodikState.time || 0;
-      const v = el.video;
-      return (v && isFinite(v.currentTime)) ? v.currentTime : 0;
+      return kodikState.time || 0;
     }
     function watchedSeconds(){
       const key = current.title
@@ -341,27 +338,19 @@
     }
 
     saveProgress = function(){
-      if(!scope || clearingHistory || (current.title && (suppressedTitles.has(String(current.title.id)) || deletionPending(current.title.id))) || !playerLive() || (current.mode !== 'kodik' && (current.libriaRestoring || el.playerWrap.classList.contains('hidden')))) return;
+      if(!scope || clearingHistory || (current.title && (suppressedTitles.has(String(current.title.id)) || deletionPending(current.title.id))) || !playerLive() || !kodikState.confirmed) return;
       const t     = current.title;
       const idx   = playerIdx();
       const ep    = (current.episodes || [])[idx];
-      const kodik = current.mode === 'kodik';
-      const v     = el.video;
       const prev  = readHistory()[String(t.id)];
-      const same  = !!(prev && prev.idx === idx && prev.source === current.mode && (!kodik || (prev.kodik?.season || null) === kodikState.season));
-      if(kodik && !kodikState.confirmed) return;
+      const same  = !!(prev && prev.idx === idx && prev.source === 'kodik' && (prev.kodik?.season || null) === kodikState.season);
 
       // Only gate brand-new entries: a title already in the history keeps
       // updating normally, so resuming never loses your position.
       if(!prev && watchedSeconds() < WATCH_MIN) return;
 
-      let time = (!kodik && v && isFinite(v.currentTime)) ? Math.floor(v.currentTime) : 0;
-      let dur  = (!kodik && v && isFinite(v.duration))    ? Math.floor(v.duration)    : 0;
-      if(kodik){
-        time = kodikState.time;
-        dur  = kodikState.duration || (same ? (prev.duration || 0) : 0);
-      }
-      if(!kodik && same && el.video.readyState === 0) return;
+      const time = kodikState.time;
+      let dur = kodikState.duration || (same ? (prev.duration || 0) : 0);
       if(!dur && same) dur = prev.duration || 0;
 
       const item = {
@@ -378,10 +367,8 @@
           (current.episodes || []).length,
           t._eps || 0,
           same ? (prev.epTotal || 0) : 0),
-        source: current.mode || 'libria',
-        kodik: kodik
-          ? { mal:(current.malId ?? t._mal ?? null), link:AWPlayer.safeLink(current.kodikLink || ''), season:kodikState.season, translation:kodikState.translation }
-          : (same ? prev.kodik : undefined),
+        source: 'kodik',
+        kodik: { mal:(current.malId ?? t._mal ?? null), link:AWPlayer.safeLink(current.kodikLink || ''), season:kodikState.season, translation:kodikState.translation },
         seen: [idx],
         ts: Date.now()
       };
@@ -396,17 +383,6 @@
     };
 
     (function watchPlayer(){
-      const v = el.video;
-      let last = 0;
-      const tick = () => { const now = Date.now(); if(now - last > 3000){ last = now; saveProgress(); } };
-      if(v){
-        v.addEventListener('timeupdate', tick);
-        v.addEventListener('loadedmetadata', () => { if(current.mode === 'libria') saveProgress(); });
-        v.addEventListener('play',   () => { if(current.mode === 'libria') saveProgress(); });
-        v.addEventListener('pause',  () => { if(current.mode === 'libria'){ saveProgress(); pushProgress(pendingItem, true); } });
-        v.addEventListener('seeked', () => { saveProgress(); pushProgress(pendingItem, true); });
-        v.addEventListener('ended',  () => { saveProgress(); pushProgress(pendingItem, true); });
-      }
       setInterval(() => {
         if(document.visibilityState === 'visible' && playerLive()) saveProgress();
       }, 15000);
@@ -585,38 +561,14 @@
       paintKodikEpisodes(total, startIdx);
       paintKodikSelection();
 
-      // Kodik never says how many episodes it has and AniLibria only lists the
-      // ones it dubbed, so ask AniList and repaint if the real number is bigger.
+      // Kodik never says how many episodes it has, so ask AniList and repaint
+      // if the real number is bigger.
       if(typeof window.__awEpsTotal === 'function' && t){
         window.__awEpsTotal(t).then(n => {
           if(current.mode !== 'kodik' || current.title !== t) return;
           if(n > total) paintKodikEpisodes(n, current.ep != null ? current.ep : startIdx);
         }).catch(()=>{});
       }
-    }
-
-    // Switching to the Kodik tab on an AniLibria release used to leave that
-    // release's short dubbed list on screen (One Piece showed 4 episodes and
-    // the buttons did nothing, because selectEpisode just reloads the iframe
-    // while in Kodik mode). Repaint the list for whichever source is active.
-    //
-    // Do NOT wrap setMode here: this IIFE declares its own local setMode for
-    // the sign-in tabs, which shadows the player's global one. Listening on
-    // the tab strip avoids the whole problem.
-    if(el.sourceTabs){
-      el.sourceTabs.addEventListener('click', e => {
-        const btn = (e.target && e.target.closest) ? e.target.closest('.src-tab') : null;
-        if(!btn) return;
-        const src = btn.dataset.src;
-        setTimeout(() => {
-          if(src === 'kodik' && current.mode === 'kodik'){ renderKodikEpisodes(current.title); return; }
-          if(typeof window.renderEpisodes === 'function' && (current.episodes || []).length){
-            window.renderEpisodes();
-            $$('.ep', el.episodes).forEach(b => b.classList.toggle('active', +b.dataset.idx === current.ep));
-            markSeenEpisodes();
-          }
-        }, 0);
-      });
     }
 
     // Only the active iframe may mutate playback state. Unknown events are inert.
@@ -654,8 +606,7 @@
 
     async function resumeItem(d){
       const generation = sessionGeneration;
-      const viaKodik = d.source === 'kodik' || isKodikId(d.id);
-      if(!viaKodik) return openTitle(d.id, { idx:d.idx, quality:d.quality, time:d.time });
+      if(!isKodikId(d.id)) return openTitle(d.id, { idx:(d.idx || 0), time:(d.time || 0), duration:d.duration || 0, kodik:d.kodik, ts:d.ts || 0 });
       let t = readKodikCache(String(d.id));
       if(!t && !(d.kodik && d.kodik.mal != null)) t = await fetchAniListById(d.id);
       if(generation !== sessionGeneration) return;
@@ -787,12 +738,6 @@
         if(i === d.idx) b.title = 'Stopped at ' + fmtLong(d.time);
       });
     }
-    const _renderEpisodes = renderEpisodes;
-    renderEpisodes = function(resume){
-      const out = _renderEpisodes(resume);
-      markSeenEpisodes();
-      return out;
-    };
 
     const pf = {
       section:$('#profile'), back:$('#pfBack'), avatar:$('#pfAvatar'), name:$('#pfName'), note:$('#pfNote'),
@@ -870,7 +815,7 @@
       if(!more){
         filterRequest = generation; filterPage = 1; filterItems = []; filterQuery = q; filterSnapshot = catalogFilterSnapshot();
         hidePub(); pf.section.classList.add('hidden');
-        const keepPlaying = isPlayerLive() && (!el.video.paused || current.mode === 'kodik' || document.pictureInPictureElement);
+        const keepPlaying = isPlayerLive();
         if(el.home.classList.contains('hidden')) _showHome(keepPlaying);
         clearTop(); hideHero(); updateNav('home');
         pushRoute(activeGenre ? '/genre/' + encodeURIComponent(activeGenre) : '/', {view:activeGenre ? 'genre' : 'home', genre:activeGenre});
@@ -955,8 +900,7 @@
       const catalogRequest = ++catalogGeneration;
       hidePub();
       pf.section.classList.add('hidden');
-      const keepPlaying = (typeof isPlayerLive === 'function') && isPlayerLive() &&
-        (!el.video.paused || current.mode === 'kodik' || document.pictureInPictureElement);
+      const keepPlaying = (typeof isPlayerLive === 'function') && isPlayerLive();
       _showHome(keepPlaying);
       if(typeof hideHero === 'function') hideHero();
       el.searchInput.value = '';
@@ -1072,8 +1016,7 @@
       const k = TOP_KINDS[kind] ? kind : 'best';
       hidePub();
       pf.section.classList.add('hidden');
-      const keepPlaying = (typeof isPlayerLive === 'function') && isPlayerLive() &&
-        (!el.video.paused || current.mode === 'kodik' || document.pictureInPictureElement);
+      const keepPlaying = (typeof isPlayerLive === 'function') && isPlayerLive();
       _showHome(keepPlaying);
       if(typeof hideHero === 'function') hideHero();
       el.searchInput.value = '';
@@ -1275,7 +1218,7 @@
       const seen = Array.isArray(d.seen) && d.seen.length ? d.seen.length : 1;
       const tag  = isFinished(d)
         ? '<span class="pf-tag done">Episode finished</span>'
-        : '<span class="pf-tag' + (d.source === 'kodik' ? ' kodik' : '') + '">' + escapeHtml(String(d.source || 'libria').toUpperCase()) + '</span>';
+        : (d.source === 'kodik' ? '<span class="pf-tag kodik">KODIK</span>' : '');
       return '<div class="pf-card" data-id="' + escapeHtml(String(d.id)) + '" data-source="' + escapeHtml(String(d.source || '')) + '">' +
         '<div class="pf-art" style="background-image:url(&quot;' + escapeHtml(safePoster(d.poster)) + '&quot;)">' +
           '<img src="' + escapeHtml(safePoster(d.poster)) + '" alt="" width="220" height="320" loading="lazy" decoding="async"/></div>' +
@@ -1291,10 +1234,9 @@
         '</div></div>';
     }
 
-    async function openById(id, source){
+    async function openById(id){
       if(!id) return;
-      const viaKodik = source === 'kodik' || isKodikId(id);
-      if(!viaKodik) return openTitle(id);
+      if(!isKodikId(id)) return openTitle(id);
       const t = readKodikCache(String(id)) || await fetchAniListById(id);
       if(t) return openKodikTitle(t);
       toast('Could not open this title');
@@ -1849,7 +1791,7 @@
         const seen = Array.isArray(d.seen) ? d.seen.length : 1;
         const tag = isFinished(d)
           ? '<span class="pf-tag done">Episode finished</span>'
-          : '<span class="pf-tag' + (d.source === 'kodik' ? ' kodik' : '') + '">' + escapeHtml((d.source || 'libria').toUpperCase()) + '</span>';
+          : (d.source === 'kodik' ? '<span class="pf-tag kodik">KODIK</span>' : '');
         return '<div class="pf-card" data-id="' + escapeHtml(String(d.id)) + '">' +
           '<button class="pf-x" data-del="' + escapeHtml(String(d.id)) + '" title="Remove from history">\u2715</button>' +
           '<div class="pf-art" style="background-image:url(&quot;' + escapeHtml(safePoster(d.poster)) + '&quot;)">' +
@@ -1910,8 +1852,7 @@
 
     el.searchInput.addEventListener('input', () => {
       if(pf.section.classList.contains('hidden')) return;
-      const keepPlaying = (typeof isPlayerLive === 'function') && isPlayerLive() &&
-        (!el.video.paused || current.mode === 'kodik' || document.pictureInPictureElement);
+      const keepPlaying = (typeof isPlayerLive === 'function') && isPlayerLive();
       showHome(keepPlaying);
     });
     el.searchInput.addEventListener('focus', () => {
@@ -1958,15 +1899,17 @@
     openTitle = function(id, resume){
       if(!deletingTitles.has(String(id)) && !clearingHistory && !deletionPending(id)) suppressedTitles.delete(String(id));
       const saved = readHistory()[String(id)];
-      if(!resume && saved?.source === 'kodik') return resumeItem(saved);
-      if(!resume && saved) resume = { idx:saved.idx, time:saved.time, quality:saved.quality };
+      if(!resume && saved) resume = { idx:(saved.idx || 0), time:(saved.time || 0), duration:saved.duration || 0, kodik:saved.kodik, ts:saved.ts || 0 };
       pf.section.classList.add('hidden');
       hidePub();
       pushRoute(pathForTitle(id), { view:'title', id:String(id) });
       document.title = 'AniWired - loading\u2026';
       const p = _openTitle(id, resume);
       Promise.resolve(p).then(() => {
-        if(current.title) document.title = titleName(current.title) + ' - AniWired';
+        if(current.title){
+          document.title = titleName(current.title) + ' - AniWired';
+          renderKodikEpisodes(current.title);
+        }
         markSeenEpisodes();
         paintWatchStatus();
         loadComments(String(id), current.title ? titleName(current.title) : '');

@@ -108,40 +108,9 @@
     <section id="detail" class="hidden">
       <button class="back" id="backBtn" type="button"><svg class="back-i" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M14.5 5.5 8 12l6.5 6.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Back</span></button>
 
-      <div class="source-tabs" id="sourceTabs">
-        <button class="src-tab active" data-src="libria">AniLibria · RU dub</button>
-        <button class="src-tab" data-src="kodik">Kodik · all dubs + subtitles</button>
-      </div>
-
       <div class="embed-wrap hidden" id="embedWrap">
         <iframe id="embedFrame" title="Anime video player" allow="autoplay; fullscreen; encrypted-media; picture-in-picture" allowfullscreen webkitallowfullscreen mozallowfullscreen referrerpolicy="origin"
           sandbox="allow-scripts allow-same-origin allow-presentation allow-forms allow-pointer-lock allow-orientation-lock"></iframe>
-      </div>
-
-      <div class="player-stage" id="playerStage">
-        <canvas id="ambientCanvas" class="ambient" aria-hidden="true"></canvas>
-        <div class="player-wrap hidden" id="playerWrap">
-        <video id="video" playsinline></video>
-        <div class="pl-controls">
-          <input id="timeline" aria-label="Playback position" class="timeline" type="range" min="0" max="100" value="0" step="0.1" />
-          <div class="pl-btns">
-            <button class="iconbtn" id="rewBtn" title="−10s"></button>
-            <button class="iconbtn" id="playBtn" title="Play/Pause"></button>
-            <button class="iconbtn" id="fwdBtn" title="+10s"></button>
-            <div class="vol">
-              <button class="iconbtn" id="muteBtn" title="Mute"></button>
-              <input id="volume" aria-label="Volume" type="range" min="0" max="1" step="0.01" value="1" />
-            </div>
-            <span class="time" id="timeLabel">0:00 / 0:00</span>
-            <span class="spacer"></span>
-            <button class="iconbtn" id="ambientBtn" title="Ambient Light"></button>
-            <button class="iconbtn" id="subBtn" title="Subtitles">CC</button>
-            <select id="qualitySel" aria-label="Video quality" class="pl-select" title="Quality"></select>
-            <button class="iconbtn" id="pipBtn" title="Picture-in-Picture (P)"></button>
-            <button class="iconbtn" id="fsBtn" title="Fullscreen"></button>
-          </div>
-        </div>
-      </div>
       </div>
 
       <div class="detail">
@@ -398,13 +367,6 @@
   <!-- role=status + aria-live so screen readers announce toasts (audit U-6) -->
   <div class="toast" id="toast" role="status" aria-live="polite" aria-atomic="true"></div>
 
-  <!-- hls.js is no longer loaded here. It is ~150 KB that the home page, Top 100,
-       profiles and the whole Kodik mode never need. loadHls() below fetches it
-       on demand, the first time the built-in AniLibria player actually starts
-       (audit S-5, P-2). Self-host it in /vendor and drop cdn.jsdelivr.net from
-       the CSP when you get a chance:
-         curl -sSL https://cdn.jsdelivr.net/npm/hls.js@1.5.13/dist/hls.min.js \
-              -o public/vendor/hls.min.js -->
   <script src="/player-state.js"></script>
   <script src="/app.js"></script>
 
