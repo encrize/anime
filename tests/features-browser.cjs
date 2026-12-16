@@ -10,9 +10,11 @@ const fixture={id:42,idMal:42,title:{romaji:'Future Show'},episodes:12,format:'T
 const hist=id=>({id,name:'Watched '+id,idx:1,time:54,duration:1440,source:'kodik',seen:[0],ts:1,epTotal:12});
 (async()=>{
  const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),args:['--no-sandbox']});
- const ctx=await browser.newContext({reducedMotion:'reduce'});const page=await ctx.newPage();const errors=[],checks=[],calls=[];
- const remote={},deletes=[];let listOffline=false;
- page.on('pageerror',e=>errors.push(e.message));
+ const ctx=await browser.newContext({reducedMotion:'reduce'});const page=await ctx.newPage();const errors=[],consoleErrors=[],checks=[],calls=[],badResponses=[];
+ const remote={},deletes=[];let listOffline=false,commentDeleted=false,commentDeleteFails=false;
+ page.on('pageerror',e=>errors.push({message:e.message,stack:e.stack}));
+ page.on('console',m=>{if(m.type()==='error')consoleErrors.push(m.text())});
+ page.on('response',async r=>{if(r.status()>=400||r.headers()['content-type']?.includes('text/html')&&r.url().includes('/api/'))badResponses.push({url:r.url(),method:r.request().method(),status:r.status(),type:r.headers()['content-type'],body:(await r.text().catch(e=>'[body error '+e.message+']')).slice(0,400)})});
  await ctx.route('**/*',async r=>{
   const req=r.request(),url=new URL(req.url()),path=url.pathname,method=req.method();
   if(url.origin===base){
@@ -28,7 +30,11 @@ const hist=id=>({id,name:'Watched '+id,idx:1,time:54,duration:1440,source:'kodik
      return r.fulfill({json:{items:Object.values(remote)}});
     }
     if(path.startsWith('/api/progress')&&method==='DELETE'){deletes.push(path);return r.fulfill({json:{ok:true}})}
-    if(path==='/api/comments/al-42')return r.fulfill({json:{items:[{id:'c',body:'THE SECRET ENDING',spoiler:true,user:{username:'alice'}}]}});
+    if(path.startsWith('/api/comments/')&&method==='DELETE'){
+     deletes.push(path);if(commentDeleteFails)return r.fulfill({status:500,json:{error:'Delete failed fixture'}});
+     commentDeleted=true;return r.fulfill({json:{ok:true}});
+    }
+    if(path==='/api/comments/al-42')return r.fulfill({json:{items:commentDeleted?[]:[{id:'c',body:'THE SECRET ENDING',spoiler:true,mine:true,user:{username:'alice'}}]}});
     if(path==='/api/users/bob')return r.fulfill({json:{user,settings:{historyPublic:true,profilePublic:true},stats:{},items:[],comments:[{id:'c',animeId:'al-42',body:'PROFILE SECRET',spoiler:true}],friends:[]}});
     if(path==='/api/kodik/token')return r.fulfill({json:{token:'test'}});
     return r.fulfill({json:{ok:true,items:[],comments:[],friends:[],followers:[],following:[]}});
@@ -73,14 +79,32 @@ const hist=id=>({id,name:'Watched '+id,idx:1,time:54,duration:1440,source:'kodik
   await page.waitForFunction(()=>!document.querySelector('#cmSpoiler').checked);assert.equal(calls.find(c=>c.path==='/api/comments'&&c.method==='POST').body.spoiler,true);
   await page.evaluate(()=>AniWired.goUser('bob'));await page.waitForSelector('#upComments details');assert.equal(await page.locator('#upComments .cm-body').isVisible(),false);
   checks.push('spoilers start hidden on title and public profile; composer sends flag');
+  // Verify comment deletion request, refreshed state, reload persistence, and failure feedback.
+  commentDeleted=false;
+  await page.evaluate(()=>openKodikTitle({id:'al-42',_kodik:true,_mal:42,_eps:12,name:{main:'Future Show'},poster:{src:''}}));
+  await page.waitForSelector('.cm-del[data-del="c"]');
+  page.once('dialog',d=>d.accept());await page.locator('.cm-del[data-del="c"]').click();
+  await page.waitForFunction(()=>!document.querySelector('.cm-del[data-del="c"]'));
+  assert.ok(calls.some(c=>c.path==='/api/comments/c'&&c.method==='DELETE'));
+  await page.reload();await page.waitForFunction(()=>!!window.AniWired);
+  await page.evaluate(()=>openKodikTitle({id:'al-42',_kodik:true,_mal:42,_eps:12,name:{main:'Future Show'},poster:{src:''}}));
+  await page.waitForSelector('.cm-empty');assert.equal(await page.locator('.cm-del').count(),0);
+  checks.push('comment delete sends DELETE, refreshes list, and remains absent after reload');
+  commentDeleted=false;commentDeleteFails=true;
+  await page.evaluate(()=>openKodikTitle({id:'al-42',_kodik:true,_mal:42,_eps:12,name:{main:'Future Show'},poster:{src:''}}));
+  await page.waitForSelector('.cm-del[data-del="c"]');page.once('dialog',d=>d.accept());
+  await page.locator('.cm-del[data-del="c"]').click();
+  await page.waitForFunction(()=>document.querySelector('.toast')?.textContent.includes('Delete failed fixture'));
+  assert.equal(await page.locator('.cm-del[data-del="c"]').count(),1);
+  checks.push('failed comment delete shows an error and leaves the comment visible');
   await page.evaluate(items=>{showHome(false);localStorage.setItem(AniWired.historyKey,JSON.stringify(Object.fromEntries(items.map(it=>[it.id,it]))));dispatchEvent(new StorageEvent('storage',{key:AniWired.historyKey}))},[hist('al-1'),hist('al-2')]);
-  await page.locator('.cw-x[data-del="al-1"]').click();assert.equal(deletes.length,0);assert.equal(await page.locator('.cw-x[data-del="al-1"]').count(),0);
-  await page.locator('#historyUndo button').click();assert.equal(await page.locator('.cw-x[data-del="al-1"]').count(),1);assert.equal(deletes.length,0);
+  await page.locator('.cw-x[data-del="al-1"]').click();assert.equal(deletes.filter(x=>x.startsWith('/api/progress')).length,0);assert.equal(await page.locator('.cw-x[data-del="al-1"]').count(),0);
+  await page.locator('#historyUndo button').click();assert.equal(await page.locator('.cw-x[data-del="al-1"]').count(),1);assert.equal(deletes.filter(x=>x.startsWith('/api/progress')).length,0);
   await page.locator('.cw-x[data-del="al-1"]').click();await page.reload();await page.waitForFunction(()=>!!window.AniWired&&AniWired.user?.id==='alice');
   await page.waitForSelector('#historyUndo button');await page.locator('#historyUndo button').click();assert.equal(await page.locator('.cw-x[data-del="al-1"]').count(),1);
   checks.push('history undo hides immediately, sends no DELETE, survives reload');
   await page.locator('.cw-x[data-del="al-1"]').click();await page.locator('.cw-x[data-del="al-2"]').click();
-  await page.waitForFunction(()=>!AniWired.readHistory()['al-1']&&!AniWired.readHistory()['al-2'],{},{timeout:10000});assert.equal(deletes.length,2);
+  await page.waitForFunction(()=>!AniWired.readHistory()['al-1']&&!AniWired.readHistory()['al-2'],{},{timeout:10000});assert.equal(deletes.filter(x=>x.startsWith('/api/progress')).length,2);
   checks.push('multiple history deletions commit only after the six-second grace period');
   await page.locator('#cfYear').fill('2026');await page.locator('#cfFormat').selectOption('OVA');await page.locator('#cfStatus').selectOption('FINISHED');
   await page.locator('#cfSort').selectOption('SCORE_DESC');await page.waitForFunction(()=>document.querySelector('#resultsSub').textContent.includes('1 titles'));
@@ -104,7 +128,8 @@ const hist=id=>({id,name:'Watched '+id,idx:1,time:54,duration:1440,source:'kodik
   assert.ok((await page.locator('.saved-card').boundingBox()).height < 300);
   await page.screenshot({path:out+'/mobile-list.png',fullPage:true});
   checks.push('reset clears filters; mobile filters collapse; no horizontal overflow');
-  assert.deepEqual(errors,[]);
+ if(errors.length||consoleErrors.length||badResponses.length)console.error('BROWSER_DIAGNOSTICS',JSON.stringify({errors,consoleErrors,badResponses},null,2));
+ assert.deepEqual(errors,[]);
   fs.writeFileSync(out+'/features-results.json',JSON.stringify({checks,pageErrors:errors},null,2));
   console.log(JSON.stringify({checks,pageErrors:errors},null,2));
  }finally{await browser.close()}
