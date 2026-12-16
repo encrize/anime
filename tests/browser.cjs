@@ -67,8 +67,9 @@ const title = (id='al-178789') => ({id,_kodik:true,_mal:123,_eps:24,_epsTotal:24
  await page.reload(); await page.waitForFunction(()=>document.querySelector('#embedFrame').src.includes('episode=16'));
  checks.push('deep-link reload loads assets and selection');
  const layout=[];
- for(const width of [320,360,390,430,560,768,900,1024,1280,1440,1920]){
-  await page.setViewportSize({width,height:900});await page.waitForTimeout(50);
+ const viewports=[[1920,1080],[1440,900],[1280,720],[768,1024],[390,844],[360,800]];
+ for(const [width,height] of viewports){
+  await page.setViewportSize({width,height});await page.waitForTimeout(50);
   const metrics=await page.evaluate(()=>{
    const rect=s=>{const r=document.querySelector(s).getBoundingClientRect();return {x:r.x,y:r.y,right:r.right,bottom:r.bottom,width:r.width,height:r.height}};
    return {doc:document.documentElement.scrollWidth,view:innerWidth,header:rect('header'),bar:rect('.bar'),detail:rect('.detail'),player:rect('#embedWrap'),title:rect('#dTitle'),nav:rect('.nav'),search:rect('.search')};
@@ -77,17 +78,17 @@ const title = (id='al-178789') => ({id,_kodik:true,_mal:123,_eps:24,_epsTotal:24
   for(const name of ['bar','detail','player','title','nav','search']) assert.ok(metrics[name].x>=-1 && metrics[name].right<=width+1,`${name} outside viewport ${width}: ${JSON.stringify(metrics[name])}`);
   assert.ok(metrics.player.y>=metrics.header.bottom,`header overlaps player ${width}`);
   layout.push({width,status:'pass'});
-  if(width===390 || width===1440) await page.screenshot({path:`${output}/detail-${width}.png`,fullPage:true});
+  await page.screenshot({path:`${output}/detail-${width}x${height}.png`,fullPage:true});
  }
- checks.push('detail layout fits 11 mobile/tablet/desktop widths');
+ checks.push('detail layout fits 6 requested desktop/tablet/mobile viewports');
  // Force hero content for layout coverage without depending on public APIs.
  await page.evaluate(()=>{showHome(false);el.hero.classList.remove('hidden');el.heroTitle.textContent='TONGARI BOUSHI NO ATELIER';el.heroDesc.textContent='A long featured description '.repeat(20);el.heroMeta.textContent='ONA • 2026 • Adventure, Drama, Fantasy';});
- for(const width of [320,390,768,1024,1440,1920]){
-  await page.setViewportSize({width,height:900});
+ for(const [width,height] of viewports){
+  await page.setViewportSize({width,height});
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),`home overflow ${width}`);
-  if(width===390 || width===1440) await page.screenshot({path:`${output}/home-${width}.png`,fullPage:true});
+  await page.screenshot({path:`${output}/home-${width}x${height}.png`,fullPage:true});
  }
- checks.push('home layout fits 6 viewport widths');
+ checks.push('home layout fits 6 requested desktop/tablet/mobile viewports');
  assert.deepEqual(errors,[]);
  const result={checks,layout,pageErrors:errors};fs.writeFileSync(`${output}/browser-results.json`,JSON.stringify(result,null,2));console.log(JSON.stringify(result,null,2));
  await browser.close();

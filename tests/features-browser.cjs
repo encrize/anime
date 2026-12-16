@@ -56,13 +56,16 @@ const hist=id=>({id,name:'Watched '+id,idx:1,time:54,duration:1440,source:'kodik
   await page.locator('.card-save').click();
   assert.equal(await page.evaluate(()=>Object.keys(AniWired.readHistory()).length),0);
   assert.equal(await page.evaluate(()=>AniWired.readWatchlist()['al-42'].status),'planned');
-  await page.evaluate(()=>AniWired.goProfile());await page.locator('.saved-status').selectOption('on_hold');
+  await page.evaluate(()=>AniWired.goProfile());await page.screenshot({path:path.join(out,'account-guest.png'),fullPage:true});await page.locator('.saved-status').selectOption('on_hold');
   await page.locator('#pfStatusFilter').selectOption('watching');assert.equal(await page.locator('.saved-card').count(),0);
   await page.locator('#pfStatusFilter').selectOption('on_hold');assert.equal(await page.locator('.saved-card').count(),1);
   checks.push('guest can plan from catalog without playback; statuses and status filter work');
   await page.reload();await page.waitForFunction(()=>!!window.AniWired);assert.equal(await page.evaluate(()=>AniWired.readWatchlist()['al-42'].status),'on_hold');
-  await page.locator('#navAuth').click();await page.locator('#authName').fill('alice');await page.locator('#authPassword').fill('test-password');await page.locator('#authSubmit').click();
-  await page.waitForFunction(()=>AniWired.user?.id==='alice');await page.waitForFunction(()=>!document.querySelector('#authBack').classList.contains('show'));assert.equal(await page.evaluate(()=>Object.keys(AniWired.readWatchlist()).length),0);
+  await page.locator('#navAuth').click();await page.screenshot({path:path.join(out,'auth-modal.png'),fullPage:true});await page.locator('#authName').fill('alice');await page.locator('#authPassword').fill('test-password');await page.locator('#authSubmit').click();
+  await page.waitForFunction(()=>AniWired.user?.id==='alice');await page.waitForFunction(()=>!document.querySelector('#authBack').classList.contains('show'));await page.evaluate(()=>AniWired.goProfile());
+  const beforeEmptySpacing=await page.addStyleTag({content:'#pfEmpty{padding:60px 20px}'});await page.screenshot({path:path.join(out,'account-empty-before.png'),fullPage:true});await beforeEmptySpacing.evaluate(node=>node.remove());
+  await page.screenshot({path:path.join(out,'account-signed-in.png'),fullPage:true});
+  await page.setViewportSize({width:390,height:844});await page.screenshot({path:path.join(out,'account-signed-in-mobile.png'),fullPage:true});await page.setViewportSize({width:1280,height:900});assert.equal(await page.evaluate(()=>Object.keys(AniWired.readWatchlist()).length),0);
   checks.push('guest list persists and is never silently assigned to an account');
   await page.evaluate(async()=>{showHome(false);await openKodikTitle({id:'al-42',_kodik:true,_mal:42,_eps:12,name:{main:'Future Show'},poster:{src:''}})});
   await page.locator('#watchStatus').selectOption('watching');await page.waitForFunction(()=>document.querySelector('#listSyncNote').textContent==='Synced');
@@ -77,7 +80,7 @@ const hist=id=>({id,name:'Watched '+id,idx:1,time:54,duration:1440,source:'kodik
   await page.locator('#cmList summary').click();assert.equal(await page.locator('#cmList .cm-body').isVisible(),true);
   await page.locator('#cmInput').fill('Spoiler submission');await page.locator('#cmSpoiler').check();await page.locator('#cmSend').click();
   await page.waitForFunction(()=>!document.querySelector('#cmSpoiler').checked);assert.equal(calls.find(c=>c.path==='/api/comments'&&c.method==='POST').body.spoiler,true);
-  await page.evaluate(()=>AniWired.goUser('bob'));await page.waitForSelector('#upComments details');assert.equal(await page.locator('#upComments .cm-body').isVisible(),false);
+  await page.evaluate(()=>AniWired.goUser('bob'));await page.waitForSelector('#upComments details');await page.screenshot({path:path.join(out,'public-profile.png'),fullPage:true});assert.equal(await page.locator('#upComments .cm-body').isVisible(),false);
   checks.push('spoilers start hidden on title and public profile; composer sends flag');
   // Verify comment deletion request, refreshed state, reload persistence, and failure feedback.
   commentDeleted=false;
