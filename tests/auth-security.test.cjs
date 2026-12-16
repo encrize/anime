@@ -107,6 +107,18 @@ test('spoiler flag roundtrips on title, profile and account export',async t=>{
  assert.equal((await f.request('/users/tester')).data.comments[0].spoiler,true);
  assert.equal((await f.request('/account/export')).data.comments[0].spoiler,1);
 });
+test('bodyless comment DELETE enforces ownership and removes the row',async t=>{
+ const f=await fixture(t);
+ f.db.prepare("INSERT INTO users(id,username,password_hash,created_at) VALUES('v','other','unused',1)").run();
+ const other=await h.signJWT({sub:'v',epoch:0},secret);
+ const created=await f.request('/comments','POST',{animeId:'42',animeName:'Show',body:'remove me'});
+ const id=created.data.item.id;
+ assert.equal((await f.request('/comments/'+id,'DELETE',undefined,other)).status,403);
+ assert.equal(f.db.prepare('SELECT count(*) AS n FROM comments WHERE id=?').get(id).n,1);
+ assert.equal((await f.request('/comments/'+id,'DELETE')).status,200);
+ assert.equal((await f.request('/comments/42')).data.items.some(x=>x.id===id),false);
+ assert.equal(f.db.prepare('SELECT count(*) AS n FROM comments WHERE id=?').get(id).n,0);
+});
 test('v8 migration preserves old comments and progress; defaults to no spoiler',async t=>{
  const db=new DatabaseSync(':memory:');t.after(()=>db.close());
  const schema=fs.readFileSync('schema.sql','utf8').replace(/^.*spoiler.*\n/m,'').split('CREATE TABLE IF NOT EXISTS watchlist')[0];

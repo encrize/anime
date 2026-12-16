@@ -1,7 +1,9 @@
 const {chromium} = require('playwright');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const output = process.env.AW_TEST_OUTPUT || '/data/site-qa';
+const os = require('node:os');
+const path = require('node:path');
+const output = process.env.AW_TEST_OUTPUT || path.join(os.tmpdir(),'aniwired-site-qa');
 fs.mkdirSync(output,{recursive:true});
 const title = (id='al-178789') => ({id,_kodik:true,_mal:123,_eps:24,_epsTotal:24,name:{main:'MUSHOKU TENSEI III: ISEKAI ITTARA HONKI DASU VERY LONG TITLE'},poster:{src:''},description:'Test description '.repeat(20),genres:['Adventure','Drama']});
 (async()=>{

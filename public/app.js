@@ -172,7 +172,7 @@ const API  = 'https://anilibria.top/api/v1';
         if(heroIdx !== slide) return;
         const back  = heroFrontIsB ? el.heroBg : el.heroBgB;
         const front = heroFrontIsB ? el.heroBgB : el.heroBg;
-        back.style.backgroundImage = 'url(' + url + ')';
+        back.style.backgroundImage = 'url(' + JSON.stringify(url) + ')';
         back.classList.add('show');
         front.classList.remove('show');
         heroFrontIsB = !heroFrontIsB;

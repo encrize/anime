@@ -772,7 +772,11 @@ async function handleApi(request, env, url, ctx) {
 
   let body = {};
   if (method === 'POST' || method === 'PUT' || method === 'DELETE') {
-    if (request.body) {
+    // DELETE requests commonly have no body. Cloudflare exposes an empty
+    // request stream as a body object, so use the declared length to avoid
+    // trying to JSON-parse an empty stream (which breaks comment deletion).
+    const hasBody = method !== 'DELETE' || Number(request.headers.get('Content-Length') || 0) > 0;
+    if (hasBody && request.body) {
       try { body = await request.json(); } catch { return fail('Invalid JSON body', 400, 'request.invalid_json'); }
       if (!body || typeof body !== 'object' || Array.isArray(body)) {
         return fail('JSON body must be an object', 400, 'request.invalid_body');

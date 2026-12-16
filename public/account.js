@@ -2095,7 +2095,7 @@
     function renderAuthUI(){
       const signed = !!(token && user);
       const who = signed ? (user.displayName || user.username || 'user') : '';
-      ael.nav.innerHTML = '<span class="dot"></span>' + escapeHtml(signed ? who : 'Sign in');
+      ael.nav.textContent = signed ? who : 'Sign in';
       ael.nav.classList.toggle('signed', signed);
       ael.nav.title = signed ? 'Account' : 'Sign in to sync your history';
       ael.guest.classList.toggle('hidden', signed);

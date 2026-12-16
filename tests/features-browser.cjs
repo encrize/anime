@@ -2,8 +2,10 @@
 const {chromium}=require('playwright');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
+const os=require('node:os');
+const path=require('node:path');
 const base=process.env.AW_TEST_BASE || 'http://127.0.0.1:8787';
-const out=process.env.AW_TEST_OUTPUT || '/data/features-qa';fs.mkdirSync(out,{recursive:true});
+const out=process.env.AW_TEST_OUTPUT || path.join(os.tmpdir(),'aniwired-features-qa');fs.mkdirSync(out,{recursive:true});
 const fixture={id:42,idMal:42,title:{romaji:'Future Show'},episodes:12,format:'TV',seasonYear:2026,genres:['Action'],coverImage:{}};
 const hist=id=>({id,name:'Watched '+id,idx:1,time:54,duration:1440,source:'kodik',seen:[0],ts:1,epTotal:12});
 (async()=>{
